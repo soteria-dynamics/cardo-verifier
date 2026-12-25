@@ -2,7 +2,7 @@
 
 Check a Cardo company archive offline, without an account and without Soteria Dynamics' servers.
 
-[Cardo](https://soteriadynamics.com/en/cardo.html) is the accounting and payroll software of Soteria Dynamics Inc. (Quebec). Every company can download a complete archive of its data at any time. This repository holds what anyone needs to check such an archive on their own:
+[Cardo](https://soteriadynamics.com/en/cardo.html) is the business management platform of Soteria Dynamics Inc. (Quebec). Every company can download a complete archive of its data at any time. This repository holds what anyone needs to check such an archive on their own:
 
 - `cardo_verify.py`: the verifier (Python 3.9+, standard library, plus PyNaCl or cryptography for the signatures);
 - `cardo-ledger-signing.pub`: the public key that signs Cardo's ledger entries (Ed25519, hex);
@@ -18,6 +18,28 @@ python3 cardo_verify.py archive.zip         # or the folder the archive was extr
 ```
 
 Exit code: 0 intact, 1 a problem (each one named), 2 usage, 3 cannot verify (no Ed25519 library: it never passes without checking the signatures).
+
+## Accountant sign-off
+
+Keep both original downloads. Use a trusted copy of this verifier and independently confirm the signing key.
+
+```
+python3 cardo_verify.py --working-papers PAPERS.zip
+python3 cardo_verify.py --closing-report REPORT.zip
+python3 cardo_verify.py --closing-report REPORT.zip --papers PAPERS.zip
+```
+
+The last command checks both signatures and compares the company, fiscal period and paper assessments, including the hashes of the actual paper files. A new export after a change can differ. Save the papers that accompanied the review. The closing report alone contains the paper index and the reviewer’s conclusions. It cannot verify the original paper bytes without the papers ZIP.
+
+The closing ZIP contains `closing.json`, `closing.pdf`, `MANIFEST.sha256` and `MANIFEST.sha256.sig`. The signed bytes are `cardo-engagement-close-v1` followed by a newline and the manifest. The review fingerprint covers the canonical JSON of the snapshot. The verifier checks that fingerprint, the trial balance totals and the presence of required notes. The server signs a record of confirmation by a portal account. It does not verify a personal signature, professional judgment, the accuracy of the accounts or an external timestamp.
+
+## Exports (payroll history, year-end accountant file)
+
+```
+python3 cardo_verify.py --export EXPORT.zip
+```
+
+Since Cardo 0.522.63 the payroll history export and the year-end accountant file carry `manifest.json` (format `cardo-export-manifest-v1`: kind, company, period, Cardo version, generated-at, and every file with its SHA-256) and `manifest.json.sig` (Ed25519 with the ledger key). The signed bytes are `cardo-export-manifest-v1` followed by a newline and the bytes of `manifest.json`. The verifier checks the signature, every listed file, and that no file was added. The year-end file's `manifest.json` also carries the result of the general ledger check against the company's ledger chain (`gl_ledger_check`), made by Cardo when the file was produced. The ledger itself is not in that file, so this verifier cannot redo that check.
 
 ## What it proves, and what it cannot
 

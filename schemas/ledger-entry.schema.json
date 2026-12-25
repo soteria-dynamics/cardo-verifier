@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soteriadynamics.com/cardo-verifier/schemas/ledger-entry.schema.json",
+  "title": "Cardo Ledger Entry",
+  "type": "object",
+  "required": ["hash", "engine", "timestamp", "prev_hash", "entry_hash", "data"],
+  "properties": {
+    "hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "engine": { "type": "string", "pattern": "^cardo:[a-z0-9_]+$" },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "prev_hash": { "type": "string", "pattern": "^(genesis|[0-9a-f]{64})$" },
+    "prev_entry_hash": { "type": "string", "pattern": "^(genesis|[0-9a-f]{64})$" },
+    "signed": { "type": "boolean" },
+    "entry_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "data": {
+      "type": "object",
+      "required": ["act"],
+      "properties": {
+        "act": { "type": "string", "minLength": 1 }
+      }
+    },
+    "signature": {
+      "type": "object",
+      "required": ["algorithm", "public_key", "signature"],
+      "properties": {
+        "algorithm": { "const": "ed25519" },
+        "public_key": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "signature": { "type": "string", "pattern": "^[0-9a-f]{128}$" }
+      }
+    },
+    "signature_status": { "type": "string", "enum": ["signed", "unsigned", "no_signer"] }
+  }
+}

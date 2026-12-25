@@ -13,6 +13,10 @@
 3. The OpenTimestamps proofs: each proof must commit to its day file's exact content; prints the
    last point anchored and the `ots verify` command for each proof (Bitcoin is checked by `ots`).
 
+    python3 cardo_verify.py --export <export.zip>   (payroll history, year-end accountant file)
+
+checks manifest.json against its signature (manifest.json.sig) and every file it lists.
+
 The signing key is the one written below (published on soteriadynamics.com): never a key found in
 the archive. Python 3.9+, standard library, plus PyNaCl or cryptography (`pip install pynacl`).
 Exit code: 0 = intact, 1 = a problem, 2 = usage, 3 = cannot verify (no Ed25519 library).
@@ -131,7 +135,7 @@ class Source:
                     self.files[n] = z.read(info)
 
 
-def check_manifest(src: Source, key: str, verify, problems: list) -> int:
+def check_manifest(src: Source, key: str, verify, problems: list, *, context=MANIFEST_CONTEXT) -> int:
     man = src.files.get(MANIFEST)
     if man is None:
         problems.append("MANIFEST.sha256 is missing")
@@ -174,9 +178,188 @@ def check_manifest(src: Source, key: str, verify, problems: list) -> int:
         problems.append("MANIFEST.sha256.sig is not an Ed25519 signature record")
     elif sig.get("public_key") != key:
         problems.append("MANIFEST.sha256 is signed with a key other than Cardo's published key")
-    elif not verify(key, MANIFEST_CONTEXT + man, sig["signature"]):
+    elif not verify(key, context + man, sig["signature"]):
         problems.append("the signature of MANIFEST.sha256 does not verify (the manifest was changed)")
     return len(listed)
+
+
+EXPORT_CONTEXT = b"cardo-export-manifest-v1\n"   # what --export checks is signed: this line, then manifest.json's bytes
+TRUST_PACK_CONTEXT = b"cardo-trust-pack-v1\n"     # what --trust-pack checks is signed
+MERKLE_ROOT_CONTEXT = b"cardo-merkle-root-v1\n"   # what signs each day's Merkle root commitment
+
+
+def merkle_leaf_hash(data: bytes) -> bytes:
+    return hashlib.sha256(b"\x00" + data).digest()
+
+
+def merkle_node_hash(left: bytes, right: bytes) -> bytes:
+    return hashlib.sha256(b"\x01" + left + right).digest()
+
+
+def verify_merkle_proof(leaf: bytes, proof: list, expected_root: str) -> bool:
+    """Verify an RFC 6962 domain-separated binary Merkle inclusion proof."""
+    if not isinstance(proof, list) or not isinstance(expected_root, str) or not HEX64.fullmatch(expected_root.lower()):
+        return False
+    cur = merkle_leaf_hash(leaf)
+    for step in proof:
+        if not isinstance(step, dict):
+            return False
+        side, sib_hex = step.get("side"), step.get("hash")
+        if side not in ("left", "right") or not isinstance(sib_hex, str) or not HEX64.fullmatch(sib_hex.lower()):
+            return False
+        sib = bytes.fromhex(sib_hex)
+        cur = merkle_node_hash(sib, cur) if side == "left" else merkle_node_hash(cur, sib)
+    return cur.hex() == expected_root.lower()
+
+
+def check_trust_pack(src: Source, key: str, verify, problems: list) -> dict | None:
+    """Verify a sealed Trust Pack ZIP: signed manifest.json, every entry's hashes and Ed25519
+    signature, every entry's RFC 6962 Merkle inclusion proof against its signed daily Merkle
+    root, and any bundled OpenTimestamps root proofs."""
+    raw, sig_raw = src.files.get("manifest.json"), src.files.get("manifest.json.sig")
+    if raw is None or sig_raw is None:
+        problems.append("manifest.json or manifest.json.sig is missing (Trust Packs made before cardo.trust.pack/2 have no signature)")
+        return None
+    try:
+        sig = json.loads(sig_raw)
+        ok = isinstance(sig, dict) and sig.get("algorithm") == "ed25519" and isinstance(sig.get("signature"), str)
+    except ValueError:
+        ok = False
+    if not ok:
+        problems.append("manifest.json.sig is not an Ed25519 signature record")
+    elif sig.get("public_key") != key:
+        problems.append("manifest.json is signed with a key other than Cardo's published key")
+    elif not verify(key, TRUST_PACK_CONTEXT + raw, sig["signature"]):
+        problems.append("the signature of manifest.json does not verify (the manifest was changed)")
+    try:
+        doc = json.loads(raw, parse_constant=_no_constants)
+    except ValueError:
+        problems.append("manifest.json is not valid JSON")
+        return None
+    if (not isinstance(doc, dict) or doc.get("schema") != "cardo.trust.pack/2"
+            or doc.get("merkle_spec") != "rfc6962-sha256-v1"
+            or not isinstance(doc.get("entries"), list) or not doc["entries"]
+            or doc.get("entry_count") != len(doc["entries"])
+            or not isinstance(doc.get("merkle_proofs"), dict)):
+        problems.append("manifest.json is not a Cardo v2 Trust Pack manifest")
+        return None
+    if "exhibit.pdf" in src.files and not src.files["exhibit.pdf"].startswith(b"%PDF-"):
+        problems.append("exhibit.pdf is not a valid PDF")
+
+    proofs_map = doc["merkle_proofs"]
+    allowed_files = {"manifest.json", "manifest.json.sig", "exhibit.pdf", "VERIFY.md"}
+    engines: set[str] = set()
+    ots_cmds: list[str] = []
+    ots_checked: set[str] = set()
+    signed_entries = 0
+    merkle_verified = 0
+
+    for idx, rec in enumerate(doc["entries"]):
+        where = f"entry[{idx}]"
+        if not (isinstance(rec, dict) and isinstance(rec.get("data"), dict)
+                and all(isinstance(rec.get(k), str) for k in ("hash", "engine", "timestamp", "prev_hash", "entry_hash"))):
+            problems.append(f"{where}: missing required ledger fields")
+            continue
+        engines.add(rec["engine"])
+        eh = rec["entry_hash"]
+        if eh != entry_hash(rec):
+            problems.append(f"{where}: entry_hash does not match the entry (changed)")
+        if rec["hash"] != sha256(canonical(rec["data"])):
+            if rec["hash"] != sha256(json.dumps(rec["data"], sort_keys=True, separators=(",", ":"),
+                                                ensure_ascii=False).encode("utf-8")):
+                problems.append(f"{where}: hash does not match data (changed)")
+        esig = rec.get("signature")
+        if esig is not None:
+            if not isinstance(esig, dict) or esig.get("algorithm") != "ed25519" or not isinstance(esig.get("signature"), str):
+                problems.append(f"{where}: entry signature is not an Ed25519 signature record")
+            elif esig.get("public_key") != key:
+                problems.append(f"{where}: entry signed with a key other than Cardo's published key")
+            elif not verify(key, eh.encode("ascii"), esig["signature"]):
+                problems.append(f"{where}: entry signature does not verify")
+            else:
+                signed_entries += 1
+        mp = proofs_map.get(eh)
+        if not isinstance(mp, dict):
+            problems.append(f"{where}: missing Merkle inclusion proof")
+            continue
+        day_file, tree_size, mroot = mp.get("day_file"), mp.get("tree_size"), mp.get("merkle_root")
+        if not (isinstance(day_file, str) and type(tree_size) is int and tree_size >= 1
+                and isinstance(mroot, str) and HEX64.fullmatch(mroot)):
+            problems.append(f"{where}: invalid Merkle proof metadata")
+            continue
+        if not verify_merkle_proof(eh.encode("ascii"), mp.get("proof"), mroot):
+            problems.append(f"{where}: Merkle inclusion proof does not verify against merkle_root")
+        else:
+            merkle_verified += 1
+        rsig = mp.get("signed_root")
+        root_stmt = canonical({"engine": rec["engine"], "day_file": day_file,
+                               "tree_size": tree_size, "merkle_root": mroot})
+        if not (isinstance(rsig, dict) and rsig.get("algorithm") == "ed25519"
+                and isinstance(rsig.get("signature"), str)):
+            problems.append(f"{where}: signed_root is missing or not an Ed25519 signature record")
+        elif rsig.get("public_key") != key:
+            problems.append(f"{where}: signed_root signed with a key other than Cardo's published key")
+        elif not verify(key, MERKLE_ROOT_CONTEXT + root_stmt, rsig["signature"]):
+            problems.append(f"{where}: signed_root signature does not verify")
+        ots_rel = mp.get("ots_proof")
+        if ots_rel is not None:
+            if not isinstance(ots_rel, str) or not ots_rel.startswith("ots/merkle-") or not ots_rel.endswith(".ots"):
+                problems.append(f"{where}: invalid ots_proof path")
+            else:
+                allowed_files.add(ots_rel)
+                if ots_rel in src.files and ots_rel not in ots_checked:
+                    ots_checked.add(ots_rel)
+                    digest = sha256((mroot + "\n").encode("ascii"))
+                    pb = src.files[ots_rel]
+                    if not (pb.startswith(OTS_HEAD) and pb[len(OTS_HEAD):len(OTS_HEAD) + 32].hex() == digest):
+                        problems.append(f"{ots_rel}: OpenTimestamps proof does not commit to Merkle root {mroot[:16]}")
+                    else:
+                        ots_cmds.append(f"ots verify -d {digest} {ots_rel}   # {day_file} Merkle root")
+
+    if len(engines) > 1:
+        problems.append(f"entries of more than one company: {', '.join(sorted(map(show, engines)))}")
+    for extra in sorted(set(src.files) - allowed_files):
+        problems.append(f"file not expected in trust pack: {show(extra)}")
+    company = next(iter(engines))[len("cardo:"):] if len(engines) == 1 and next(iter(engines)).startswith("cardo:") else None
+    return {"company": company, "entries": len(doc["entries"]), "signed_entries": signed_entries,
+            "merkle_verified": merkle_verified, "ots_cmds": ots_cmds,
+            "manifest_sha256": sha256(raw)}
+
+
+def check_export(src: Source, key: str, verify, problems: list) -> dict | None:
+    """An export (payroll history, year-end accountant file): manifest.json signed by manifest.json.sig, every file
+    it lists with its SHA-256, no file missing or added."""
+    raw, sig_raw = src.files.get("manifest.json"), src.files.get("manifest.json.sig")
+    if raw is None or sig_raw is None:
+        problems.append("manifest.json or manifest.json.sig is missing (exports made before Cardo 0.522.63: make a new one)")
+        return None
+    try:
+        sig = json.loads(sig_raw)
+        ok = isinstance(sig, dict) and sig.get("algorithm") == "ed25519" and isinstance(sig.get("signature"), str)
+    except ValueError:
+        ok = False
+    if not ok:
+        problems.append("manifest.json.sig is not an Ed25519 signature record")
+    elif sig.get("public_key") != key:
+        problems.append("manifest.json is signed with a key other than Cardo's published key")
+    elif not verify(key, EXPORT_CONTEXT + raw, sig["signature"]):
+        problems.append("the signature of manifest.json does not verify (the manifest was changed)")
+    try:
+        doc = json.loads(raw)
+        files = {f["path"]: f["sha256"] for f in doc["files"]}
+        if doc.get("format") != "cardo-export-manifest-v1" or len(files) != len(doc["files"]):
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        problems.append("manifest.json is not a Cardo export manifest")
+        return None
+    for name, want in sorted(files.items()):
+        if name not in src.files:
+            problems.append(f"missing file: {show(name)}")
+        elif sha256(src.files[name]) != want:
+            problems.append(f"changed file: {show(name)}")
+    for extra in sorted(set(src.files) - set(files) - {"manifest.json", "manifest.json.sig"}):
+        problems.append(f"file not in the manifest: {show(extra)}")
+    return doc
 
 
 def _no_constants(name):
@@ -350,11 +533,108 @@ def check_ots(src: Source, led: dict, problems: list) -> tuple[list[str], tuple 
     return cmds, last, after
 
 
+def checked_papers(report, files):
+    """Bind each signed assessment to the actual bytes. Earlier v1 bundles lack assessments."""
+    checks = report["review"].get("paper_checks")
+    if checks is None:
+        return None
+    if not isinstance(checks, list) or not isinstance(report["papers"], list):
+        raise ValueError
+    expected = {}
+    paths = set()
+    for paper in report["papers"]:
+        pid, path = paper["id"], paper["path"]
+        if (type(pid) is not int or pid in expected or not isinstance(path, str)
+                or not re.fullmatch(rf"papers/{pid}\.[a-z0-9]+", path)
+                or sha256(files[path]) != paper["sha256"]):
+            raise ValueError
+        paths.add(path)
+        expected[pid] = paper["sha256"]
+    if paths != {name for name in files if name.startswith("papers/")}:
+        raise ValueError
+    seen = set()
+    matched = 0
+    for check in checks:
+        pid = check["paper_id"]
+        if type(pid) is not int or pid in seen or not isinstance(check["evidence_state"], str):
+            raise ValueError
+        seen.add(pid)
+        if check["evidence_state"] == "removed":
+            if pid in expected:
+                raise ValueError
+            continue
+        if expected.pop(pid) != check["sha256"]:
+            raise ValueError
+        if check["evidence_state"] == "matched":
+            if set(check["matched_fields"]) != {"code", "date", "currency", "amount"} or check["conflicting_fields"]:
+                raise ValueError
+            matched += 1
+    if expected:
+        raise ValueError
+    return matched, len(checks) - matched
+
+
+def checked_closing(files):
+    """Check internal consistency of the sealed snapshot. No live queries or trust in embedded keys."""
+    if set(files) != {MANIFEST, MANIFEST_SIG, "closing.json", "closing.pdf"}:
+        raise ValueError
+    report = json.loads(files["closing.json"], parse_constant=_no_constants)
+    s = report["snapshot"]
+    reviewer = s["closing_reviewer"]
+    if (report["format"] != "cardo-engagement-close-v1" or not files["closing.pdf"].startswith(b"%PDF-")
+            or sha256(canonical(s)) != report["closing_revision"] or not report["closing_note"].strip()
+            or not report["signed_at"] or not reviewer["name"] or not HEX64.fullmatch(reviewer["grant_sha256"])
+            or s["closing_blockers"] != [] or s["closed"] is not True
+            or s["total_debit_cents"] != s["total_credit_cents"]
+            or any(sum(r[k] for r in s["trial_balance"]) != s["total_" + k] for k in ("debit_cents", "credit_cents"))
+            or any(a["status"] not in {"posted", "rejected", "withdrawn"} for a in s["adjustment_entries"])
+            or any(i["blocking"] for i in s["issues"]) or any(d["state"] != "received" for d in s["documents"])):
+        raise ValueError
+    need = {"issue:" + i["key"] for i in s["issues"]} | {"document:" + d["ref"] for d in s["documents"]}
+    seen = set()
+    for p in s["paper_checks"]:
+        pid, state = p["paper_id"], p["evidence_state"]
+        if (type(pid) is not int or pid in seen or state not in
+                {"matched", "manual", "other", "multiple", "duplicate", "unattached", "removed"}
+                or (state != "removed" and not HEX64.fullmatch(p["sha256"]))):
+            raise ValueError
+        seen.add(pid)
+        if state != "matched":
+            need.add(f"paper:{pid}")
+    notes = report["resolution_notes"]
+    if set(notes) != need or any(not text.strip() for text in notes.values()):
+        raise ValueError
+    return show(f'{s["name"]} / {s["year_end"]} / {reviewer["name"]} / {len(notes)} review notes')
+
+
+def compare_closing_papers(closing_files, papers, key, verify, problems):
+    """Bind this exact set of paper bytes and assessments to the same company and fiscal period."""
+    check_manifest(papers, key, verify, problems, context=b"cardo-working-papers-v1\n")
+    if problems:
+        return
+    snapshot = json.loads(closing_files["closing.json"])["snapshot"]
+    bundle = json.loads(papers.files["review.json"], parse_constant=_no_constants)
+    review = bundle["review"]
+    if (bundle["format"] != "cardo-working-papers-v1" or checked_papers(bundle, papers.files) is None
+            or (bundle["slug"], review["id"], review["start"], review["end"]) !=
+               (snapshot["slug"], snapshot["org_id"], snapshot["start"], snapshot["year_end"])
+            or canonical(review["paper_checks"]) != canonical(snapshot["paper_checks"])):
+        problems.append("Working papers do not match the signed closing review")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Check a Cardo company archive offline.")
     ap.add_argument("archive", type=Path, help="the archive ZIP, or the folder it was extracted to")
     ap.add_argument("--key", default=CARDO_KEY, help=argparse.SUPPRESS)   # tests, or a key Cardo publishes later
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--closing-report", action="store_true", help="Check a sealed accountant closing report")
+    mode.add_argument("--working-papers", action="store_true", help="Check a signed accountant review package")
+    mode.add_argument("--export", action="store_true", help="Check a signed export (payroll history, year-end accountant file)")
+    mode.add_argument("--trust-pack", action="store_true", help="Check a sealed Trust Pack (Merkle inclusion proofs)")
+    ap.add_argument("--papers", type=Path, help="Compare a closing report with its signed working papers")
     a = ap.parse_args(argv)
+    if a.papers and not a.closing_report:
+        ap.error("--papers requires --closing-report")
     if not a.archive.exists():
         print(f"not found: {a.archive}", file=sys.stderr)
         return 2
@@ -376,6 +656,85 @@ def main(argv=None) -> int:
     except (OSError, zipfile.BadZipFile, RuntimeError, ValueError) as e:   # unreadable, encrypted or bad ZIP
         print(f"NOT INTACT: the archive cannot be read ({type(e).__name__}: {e})")
         return 1
+    if a.closing_report:
+        count = check_manifest(src, key, verify, problems, context=b"cardo-engagement-close-v1\n")
+        if not problems:
+            try:
+                print(checked_closing(src.files))
+                if a.papers:
+                    papers = Source(a.papers, problems)
+                    compare_closing_papers(src.files, papers, key, verify, problems)
+            except (OSError, zipfile.BadZipFile, RuntimeError):
+                problems.append("Cannot read working papers")
+            except (AttributeError, KeyError, TypeError, ValueError, RecursionError):
+                problems.append("Missing or inconsistent closing report or working papers")
+        for warning in warnings:
+            print("WARNING", warning)
+        if problems:
+            for problem in problems:
+                print("FAILED", problem)
+            return 1
+        if a.papers:
+            print("The signed paper files and assessments match this closing report.")
+        print(f"Verified the server signature and {count} file hashes. This checks the recorded confirmation, "
+              "not a personal signature, live books, the accuracy of documents, external time or an audit opinion.")
+        return 0
+    if a.export:
+        doc = check_export(src, key, verify, problems)
+        for warning in warnings:
+            print("WARNING", warning)
+        if problems:
+            for problem in problems:
+                print("FAILED", problem)
+            return 1
+        period = doc.get("period") or {}
+        print(f"Company {show(str(doc.get('company')))}, {show(str(doc.get('kind')))}"
+              + (f", {show(str(period.get('start')))} to {show(str(period.get('end')))}" if period.get("end") else "")
+              + f", Cardo {show(str(doc.get('cardo_version')))}, generated {show(str(doc.get('generated_at')))}")
+        print(f"OK: Cardo's signature verified and {len(doc['files'])} file hashes match. Not provable offline: that the "
+              "books behind it are complete (the export's own checks say what was compared).")
+        return 0
+    if a.trust_pack:
+        res = check_trust_pack(src, key, verify, problems)
+        for warning in warnings:
+            print("WARNING", warning)
+        if problems:
+            for problem in problems:
+                print("FAILED", problem)
+            return 1
+        print(f"Company {show(str(res['company'] or '?'))}: {res['entries']} entries, "
+              f"{res['signed_entries']} entry signatures verified, "
+              f"{res['merkle_verified']} RFC 6962 Merkle inclusion proofs verified, "
+              f"manifest SHA-256 {res['manifest_sha256'][:16]}")
+        print("OK: Trust Pack signature, entries, and Merkle inclusion proofs verified.")
+        if res["ots_cmds"]:
+            print("\nBitcoin timestamps (run in the extracted folder):")
+            for c in res["ots_cmds"]:
+                print("  " + c)
+        return 0
+    if a.working_papers:
+        count = check_manifest(src, key, verify, problems, context=b"cardo-working-papers-v1\n")
+        if not problems:
+            try:
+                report = json.loads(src.files["review.json"])
+                if report["format"] != "cardo-working-papers-v1":
+                    raise ValueError
+                review = report["review"]
+                summary = checked_papers(report, src.files)
+                print(f"Company {show(report['slug'])} / {review['id']} {show(review['name'])}, year ended {review['end']}")
+            except (AttributeError, KeyError, TypeError, ValueError):
+                problems.append("Missing or invalid review.json")
+        if problems:
+            for problem in problems:
+                print("FAILED", problem)
+            return 1
+        for warning in warnings:
+            print("WARNING", warning)
+        if summary is not None:
+            print(f"Signed review reports {summary[0]} matched purchases and {summary[1]} items for review. "
+                  "The verifier checks file integrity and cannot recheck the live books.")
+        print(f"Verified Cardo signature and {count} file hashes. No external timestamp or accounting opinion is certified.")
+        return 0
     listed = check_manifest(src, key, verify, problems)
     led = check_ledger(src, key, verify, problems, warnings)
     cmds, anchored, after = check_ots(src, led, problems)

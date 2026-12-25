@@ -1,0 +1,262 @@
+{
+  "spec_version": "1.0",
+  "test_public_key": "6f8af87e98ee5e42974e82ceb226f3219f34a1e993ea236596b43db6dfdef291",
+  "canonical_json": [
+    {
+      "input": {
+        "b": 1,
+        "a": "Ren\u00e9"
+      },
+      "canonical": "{\"a\":\"Ren\\u00e9\",\"b\":1}",
+      "sha256": "551eac3d67eca748ba6507ee118905eea63cdb4dba5591dcb8982072dfbaefe4"
+    },
+    {
+      "input": {
+        "z": [
+          true,
+          null,
+          0,
+          {
+            "\u00e9": "\u20ac"
+          }
+        ]
+      },
+      "canonical": "{\"z\":[true,null,0,{\"\\u00e9\":\"\\u20ac\"}]}",
+      "sha256": "86ac6033dc8654c163c471ec695e4dca03d1a52185cd241ea71376fb839b9cf1"
+    }
+  ],
+  "merkle_rfc6962": [
+    {
+      "tree_size": 1,
+      "leaves": [
+        "93c7047af8167b32417a2fb4f0f5cd309ca645ec7478d54b5e0e305a57c6e883"
+      ],
+      "merkle_root": "e17e835ed80c3f08945ab8403ea5d0cc05684a0e2a666a0cafc3d2baf6de2397",
+      "proofs": [
+        {
+          "index": 0,
+          "leaf": "93c7047af8167b32417a2fb4f0f5cd309ca645ec7478d54b5e0e305a57c6e883",
+          "proof": []
+        }
+      ]
+    },
+    {
+      "tree_size": 2,
+      "leaves": [
+        "eb6cc45559ba67d2076626f882f9139157dd742fe7a2bb20bfdba692ba51f987",
+        "1fe2bc1ba41c25b94b195b18b9436203b85646a06279b0ab04dbe26bd06632e1"
+      ],
+      "merkle_root": "b681b4aae22782f86a5ceaedfad2394e0d9195ed79e7b2baf4fad886a4062631",
+      "proofs": [
+        {
+          "index": 0,
+          "leaf": "eb6cc45559ba67d2076626f882f9139157dd742fe7a2bb20bfdba692ba51f987",
+          "proof": [
+            {
+              "side": "right",
+              "hash": "1cfe5310b5d3090ad8ae135ceee39ef339b821b9fec132a3e68ce2f4e193c10d"
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "leaf": "1fe2bc1ba41c25b94b195b18b9436203b85646a06279b0ab04dbe26bd06632e1",
+          "proof": [
+            {
+              "side": "left",
+              "hash": "1660c92d76fa9471ffa7568d315c0687e9c9e5359e4cffa48c5ddcb939963075"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "tree_size": 3,
+      "leaves": [
+        "1552630d26767231dd18dcc41ed1602f6fd3e5452e5a6cd72e253249bd39ec82",
+        "0d719d05011d390d7f4307e3c90bdaa25fe9ef4040c15d61ee280ed4d9468bc5",
+        "039ed84987cbcc3adca69e4f49fb4e2bda59e2d0de0aa021f6ee89ce0a6a8835"
+      ],
+      "merkle_root": "cf26144eab299496cb46a56201b3bb9c5ee0df4b7668a6c3a941b24d38b7d431",
+      "proofs": [
+        {
+          "index": 0,
+          "leaf": "1552630d26767231dd18dcc41ed1602f6fd3e5452e5a6cd72e253249bd39ec82",
+          "proof": [
+            {
+              "side": "right",
+              "hash": "9307e74bce013d966b61cae4553107dc88bf4e8479ee9ff6b2ac9058671ecd6d"
+            },
+            {
+              "side": "right",
+              "hash": "8386ef361a03b972457aeb235571e596f2ac8334ae7345040e617fe00fded389"
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "leaf": "0d719d05011d390d7f4307e3c90bdaa25fe9ef4040c15d61ee280ed4d9468bc5",
+          "proof": [
+            {
+              "side": "left",
+              "hash": "1ee2f04376dabe7881bddd93c7b8ca30a0d29884d8d3fd08c1308f41f0b58c3e"
+            },
+            {
+              "side": "right",
+              "hash": "8386ef361a03b972457aeb235571e596f2ac8334ae7345040e617fe00fded389"
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "leaf": "039ed84987cbcc3adca69e4f49fb4e2bda59e2d0de0aa021f6ee89ce0a6a8835",
+          "proof": [
+            {
+              "side": "left",
+              "hash": "7f6e491367afde57a5482a636c8e4f05fe1ec52b9746f4467efab46d093d02a3"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "tree_size": 5,
+      "leaves": [
+        "d2b7eb8b0fef395fef6dac834aa59f94aed7d25ae9ca241a5566b38dea0d0f23",
+        "2b74c52386cddcbd14d338997dfa60ea55bea81cde1bc8321a0506c61ec1c6d8",
+        "a449ef911476095e888e06dffd9ce632948875af9734bbc1848e904abd8277c7",
+        "cd2abe26f1500e0d8fd1d326bd165ed21110521f736260ee8b2a891c79fc65f7",
+        "e7aba759002c6e7ac7b4534ad34d8d2194a804777f6b04c181964775a5c3602e"
+      ],
+      "merkle_root": "3277bc6898004b0ab3898fab04efdb8727c77d5c4405d7ee311445ab3a05c657",
+      "proofs": [
+        {
+          "index": 0,
+          "leaf": "d2b7eb8b0fef395fef6dac834aa59f94aed7d25ae9ca241a5566b38dea0d0f23",
+          "proof": [
+            {
+              "side": "right",
+              "hash": "b5c243c41da34e97ba1ab8b585515f0abe787a4f09261e1efae93745e61bc0ad"
+            },
+            {
+              "side": "right",
+              "hash": "2471e153ed78720d970d4630e607b5f9869e4c853e8f55e2127562e244f4d283"
+            },
+            {
+              "side": "right",
+              "hash": "987b4071e52fff12308a2cab999bb9ead87108d2537f8bbe6b586d914d38c961"
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "leaf": "2b74c52386cddcbd14d338997dfa60ea55bea81cde1bc8321a0506c61ec1c6d8",
+          "proof": [
+            {
+              "side": "left",
+              "hash": "531eec2db464ed5ce0b4628884e4cc81e4aab6db232b93ebe0a86fb6fd35b753"
+            },
+            {
+              "side": "right",
+              "hash": "2471e153ed78720d970d4630e607b5f9869e4c853e8f55e2127562e244f4d283"
+            },
+            {
+              "side": "right",
+              "hash": "987b4071e52fff12308a2cab999bb9ead87108d2537f8bbe6b586d914d38c961"
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "leaf": "a449ef911476095e888e06dffd9ce632948875af9734bbc1848e904abd8277c7",
+          "proof": [
+            {
+              "side": "right",
+              "hash": "9c5c9c5eded508448cd76c449a10a3148063dab2ae9a006cfa2cef47992e9989"
+            },
+            {
+              "side": "left",
+              "hash": "76385e63f0ffad2ed38f625b3f53754a2cb0e381298058876465a9109432e468"
+            },
+            {
+              "side": "right",
+              "hash": "987b4071e52fff12308a2cab999bb9ead87108d2537f8bbe6b586d914d38c961"
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "leaf": "cd2abe26f1500e0d8fd1d326bd165ed21110521f736260ee8b2a891c79fc65f7",
+          "proof": [
+            {
+              "side": "left",
+              "hash": "ae71c0738fe620b7a1582c985e2335bc0be27854aca124d0b8f61746897348e4"
+            },
+            {
+              "side": "left",
+              "hash": "76385e63f0ffad2ed38f625b3f53754a2cb0e381298058876465a9109432e468"
+            },
+            {
+              "side": "right",
+              "hash": "987b4071e52fff12308a2cab999bb9ead87108d2537f8bbe6b586d914d38c961"
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "leaf": "e7aba759002c6e7ac7b4534ad34d8d2194a804777f6b04c181964775a5c3602e",
+          "proof": [
+            {
+              "side": "left",
+              "hash": "a5e163aadbe3f883a97eb9c7f10c8babc805509d8f63c956b8dd31ec488e3d6b"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "signed_entry": {
+    "hash": "093e4fd77ef06f38bfb965157c111f68ce45cff7f7d678387af7b0b3873c1ea8",
+    "engine": "cardo:vector_co",
+    "timestamp": "2026-12-25T18:00:00+00:00",
+    "prev_hash": "genesis",
+    "prev_entry_hash": "genesis",
+    "signed": true,
+    "data": {
+      "act": "books.journal_posted",
+      "org_id": 1,
+      "entry_no": 42,
+      "memo": "\u00c9criture d\u2019essai"
+    },
+    "entry_hash": "9686d93b93d05e08727eb686e6a58264dfc62e08c4fa23f9377aa46c3ab8ef64",
+    "signature": {
+      "algorithm": "ed25519",
+      "public_key": "6f8af87e98ee5e42974e82ceb226f3219f34a1e993ea236596b43db6dfdef291",
+      "signature": "343c9b82ca4ee0cd637859edbde9997a9c0743057bfe99ea14b9d185c3f4b5faed60852567d4b2e5b45ec81c75151d4826338950754113c301a26c0bbee2dc0a"
+    },
+    "signature_status": "signed"
+  },
+  "signed_merkle_root": {
+    "statement": {
+      "engine": "cardo:vector_co",
+      "day_file": "2026/12/20261225.ndjson",
+      "tree_size": 3,
+      "merkle_root": "98772216f5deca2a29ed165c817d38ec274cfdaaee26eef0209c6aaa9919434e"
+    },
+    "proof_for_entry": [
+      {
+        "side": "right",
+        "hash": "0d4346d24aa3ab84baeab90abebd78c24458eaac1fc70d55ec4b31d74f11c33b"
+      },
+      {
+        "side": "right",
+        "hash": "2840914db0119a7efebc98c0de3a775560412152f17215d8941fd1ac74bfb682"
+      }
+    ],
+    "signed_root": {
+      "algorithm": "ed25519",
+      "public_key": "6f8af87e98ee5e42974e82ceb226f3219f34a1e993ea236596b43db6dfdef291",
+      "signature": "cbfd147e2100a8a4e15609a7fadb311112275e453745d2eddacaf93a2e21bc7ce877a3683ce15dfa2e2007346e8601d96d3ead131b5d73d16d9af4d1bc8c1d00"
+    }
+  }
+}
